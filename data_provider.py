@@ -576,6 +576,11 @@ def get_stock_monitor(code):
     name = (q or {}).get("name")
     if q and q.get("price"):
         price, change_pct = q["price"], q.get("change_pct", 0.0)
+        # 周末/休市：实时涨跌幅是 0（无今日交易），而现价就是上个交易日收盘价，
+        # 此时改用资金流快照里上个交易日的真实涨跌幅，唔好显示 0。
+        if change_pct == 0 and flow and flow.get("last_change"):
+            if abs(price - flow["last_price"]) < 0.01:
+                change_pct = flow["last_change"]
     elif flow:
         price, change_pct = flow["last_price"], flow["last_change"]
     else:
@@ -753,6 +758,11 @@ def build_watchlist():
         if q and q.get("price"):
             price, change_pct = q["price"], q.get("change_pct", 0.0)
             price_real = True
+            # 周末/休市：实时涨跌幅是 0（无今日交易），而现价就是上个交易日收盘价，
+            # 此时改用资金流快照里上个交易日的真实涨跌幅，唔好显示 0。
+            if change_pct == 0 and flow and flow.get("last_change"):
+                if abs(price - flow["last_price"]) < 0.01:
+                    change_pct = flow["last_change"]
         elif flow:
             price, change_pct = flow["last_price"], flow["last_change"]
             price_real = True
