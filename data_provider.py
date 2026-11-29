@@ -960,12 +960,54 @@ def save_pool_additions(additions):
         pass
 
 
+def _rank_from_snapshot(limit=50):
+    """快照兜底：东财限流时，用快照入面监控池各只最近一日主力净流入排行。
+    返回同 Eastmoney 一样格式嘅 DataFrame（代码/名称/最新价/涨跌幅%/主力净流入(亿)）。
+    注意：呢个系池内排行（快照得监控池嘅股），唔系全市场前 50。"""
+    import pandas as pd
+    pool = list(WATCHLIST)
+    _seen = {w["代码"] for w in pool}
+    for _a in load_pool_additions():
+        if _a["代码"] not in _seen:
+            pool.append({"代码": _a["代码"], "名称": _a["名称"]})
+            _seen.add(_a["代码"])
+    rows = []
+    for w in pool:
+        code = w["代码"]
+        try:
+            flow = fetch_fund_flow(code)
+        except Exception:
+            flow = None
+        if not flow:
+            continue
+        df = flow.get("flow_df")
+        if df is None or df.empty:
+            continue
+        last = df.iloc[-1]
+        inflow = float(last["主力净流入-净额"]) / 1e8
+        rows.append({
+            "代码": code,
+            "名称": w["名称"],
+            "最新价": round(float(flow["last_price"]), 2),
+            "涨跌幅%": round(float(flow["last_change"]), 2),
+            "主力净流入(亿)": round(inflow, 2),
+        })
+    if not rows:
+        return None
+    out = pd.DataFrame(rows).sort_values(
+        "主力净流入(亿)", ascending=False).head(limit).reset_index(drop=True)
+    return out
+
+
 def fetch_today_fund_rank(limit=50):
     """今日主力净流入排行（akshare 东财口径，前 limit 名）。
-    东财成日限流，失败返回 None（页面显示提示，唔当错）。
+    返回 (DataFrame, source)：source='eastmoney' 系全市场前 50；
+    source='snapshot' 系东财限流时嘅快照兜底（监控池内排行）。
+    两边都攞唔到返回 (None, None)。
     列：代码/名称/最新价/涨跌幅%/主力净流入(亿)。"""
     if _akshare_blocked("rank"):
-        return None
+        snap = _rank_from_snapshot(limit)
+        return (snap, "snapshot") if snap is not None else (None, None)
 
     def _fetch():
         import akshare as ak
@@ -979,16 +1021,17 @@ def fetch_today_fund_rank(limit=50):
         if timed_out:
             raise TimeoutError("今日主力榜超时 25 秒")
         if rank is None or rank.empty:
-            return None
+            raise ValueError("东财返回空")
         need = ["代码", "名称", "最新价", "今日涨跌幅", "今日主力净流入-净额"]
         if any(c not in rank.columns for c in need):
             _record_err("今日主力榜", Exception(f"列名不符: {list(rank.columns)[:6]}"))
-            return None
+            raise ValueError("列名不符")
         out = rank[need].head(limit).copy()
         out["今日主力净流入-净额"] = (out["今日主力净流入-净额"].astype(float) / 1e8).round(2)
         out.columns = ["代码", "名称", "最新价", "涨跌幅%", "主力净流入(亿)"]
-        return out
+        return out, "eastmoney"
     except Exception as e:
         _akshare_trip("rank")
         _record_err("今日主力榜", e)
-        return None
+        snap = _rank_from_snapshot(limit)
+        return (snap, "snapshot") if snap is not None else (None, None)

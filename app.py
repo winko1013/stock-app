@@ -179,12 +179,16 @@ if page == "首页":
 # ==================== 今日主力榜 ====================
 elif page == "今日主力榜":
     st.title("今日主力资金净流入排行")
-    st.caption("数据：东方财富（akshare）。东财接口成日限流，取唔到时会显示提示，唔系 App 坏。")
 
-    rank_df = _today_rank()
+    rank_df, rank_src = _today_rank()
     if rank_df is None or rank_df.empty:
-        st.warning("暂时取不到今日排行（东财接口限流），稍后再试。手动添加监控池唔受影响。")
+        st.caption("数据：东方财富（akshare）。")
+        st.warning("暂时取不到今日排行（东财接口限流，快照亦无数据），稍后再试。手动添加监控池唔受影响。")
     else:
+        if rank_src == "snapshot":
+            st.caption("东财接口限流，显示监控池内排行（快照，截至快照日收盘），唔系全市场前 50。")
+        else:
+            st.caption("数据：东方财富（akshare），全市场前 50。")
         st.dataframe(rank_df, width="stretch")
         codes = rank_df["代码"].tolist()
         selected = st.multiselect(
