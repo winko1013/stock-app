@@ -212,7 +212,7 @@ def fetch_quotes_hithink(codes):
             SNAPSHOT_URL,
             params={
                 "thscodes": ",".join(to_ths_code(c) for c in codes),
-                "fields": "last_price,change_rate,volume,turnover,prev_close,"
+                "fields": "last_price,change_rate,price_change_ratio_pct,volume,turnover,prev_close,"
                           "open_price,high_price,low_price,amplitude,turnover_rate",
             },
             headers={"X-api-key": key},
@@ -230,10 +230,13 @@ def fetch_quotes_hithink(codes):
                 continue
             price = float(item.get("last_price") or 0)
             prev = float(item.get("prev_close") or 0)
-            # 涨跌幅由现价/昨收自己算，唔直接用 change_rate：
-            # 周末/休市日同花顺 change_rate 返 0，但 last_price（上个交易日收盘）
-            # 同 prev_close（再前一日收盘）都系真数，算出嚟先系上个交易日真实涨跌幅。
-            if price > 0 and prev > 0:
+            # 涨跌幅优先用同花顺自己嘅 price_change_ratio_pct（上个交易日真实涨跌幅，
+            # 周末都有数）；无呢栏先由现价/昨收自算；再无先用 change_rate。
+            # change_rate 周末返 0，唔可以直接用。
+            ratio = item.get("price_change_ratio_pct")
+            if ratio is not None and float(ratio) != 0:
+                change_pct = round(float(ratio), 2)
+            elif price > 0 and prev > 0:
                 change_pct = round((price / prev - 1) * 100, 2)
             else:
                 change_pct = float(item.get("change_rate") or 0)
