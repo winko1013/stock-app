@@ -228,12 +228,21 @@ def fetch_quotes_hithink(codes):
             code = str(item.get("thscode", "")).split(".")[0]
             if not code:
                 continue
+            price = float(item.get("last_price") or 0)
+            prev = float(item.get("prev_close") or 0)
+            # 涨跌幅由现价/昨收自己算，唔直接用 change_rate：
+            # 周末/休市日同花顺 change_rate 返 0，但 last_price（上个交易日收盘）
+            # 同 prev_close（再前一日收盘）都系真数，算出嚟先系上个交易日真实涨跌幅。
+            if price > 0 and prev > 0:
+                change_pct = round((price / prev - 1) * 100, 2)
+            else:
+                change_pct = float(item.get("change_rate") or 0)
             out[code] = {
-                "price": float(item.get("last_price") or 0),
-                "change_pct": float(item.get("change_rate") or 0),
+                "price": price,
+                "change_pct": change_pct,
                 "volume": float(item.get("volume") or 0),
                 "turnover": float(item.get("turnover") or 0),
-                "prev_close": float(item.get("prev_close") or 0),
+                "prev_close": prev,
             }
         return out or None
     except Exception:
