@@ -1,0 +1,12 @@
+# 本机私有数据，绝不推上 GitHub（repo 是公开的）
+holdings.json
+pool_additions.json
+stock_backup.json
+.streamlit/secrets.toml
+.streamlit/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
