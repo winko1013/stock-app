@@ -54,6 +54,18 @@ def fetch_flow(code):
             for _, r in ff.iterrows()]
 
 
+def fetch_with_retries(code):
+    """取一只股，失败重试 3 次（等 30/60/90 秒，等限流解除）；返回行列表或 None。"""
+    for attempt in range(3):
+        try:
+            return fetch_flow(code)
+        except Exception as e:  # noqa: BLE001
+            print(f"{code} 第 {attempt + 1} 次取数失败：{type(e).__name__}: {str(e)[:100]}")
+            # 东财限流时短睡无用，改长睡等限流解除；反复触发可限 40 分钟以上
+            time.sleep(30 * (attempt + 1))
+    return None
+
+
 def main():
     dry_run = "--dry-run" in sys.argv
     with open(SNAPSHOT_PATH, encoding="utf-8") as f:
@@ -64,17 +76,9 @@ def main():
     new_stocks = {}
     failed = []
     for code in CODES:
-        rows = None
-        for attempt in range(3):
-            try:
-                rows = fetch_flow(code)
-                break
-            except Exception as e:  # noqa: BLE001 - 重试两次仍失败才记为失败
-                print(f"{code} 第 {attempt + 1} 次取数失败：{type(e).__name__}: {str(e)[:100]}")
-                # 东财限流时短睡无用，改长睡等限流解除；反复触发可限 40 分钟以上
-                time.sleep(30 * (attempt + 1))
+        rows = fetch_with_retries(code)
         if not rows:
-            print(f"{code} 取数失败，跳过")
+            print(f"{code} 取数失败，稍后补试")
             failed.append(code)
             continue
         new_stocks[code] = rows[-121:]
@@ -82,6 +86,25 @@ def main():
               f"主力净流入 {rows[-1]['main_net_inflow']:,.0f}")
         # 每只之间停 1 秒（Ren 2026-12-01 要求：频率低，1 秒/次就够）
         time.sleep(1)
+
+    # 补试：限流系间歇性，随机撞一只；等 120 秒让限流解除，只重试失败的股，最多两轮
+    for round_no in (1, 2):
+        if not failed:
+            break
+        print(f"补试第 {round_no} 轮：{failed}，先等 120 秒")
+        time.sleep(120)
+        still_failed = []
+        for code in failed:
+            rows = fetch_with_retries(code)
+            if not rows:
+                print(f"{code} 补试失败")
+                still_failed.append(code)
+                continue
+            new_stocks[code] = rows[-121:]
+            print(f"{code} 补试成功 {len(rows)} 行，最新 {rows[-1]['date']} 收 "
+                  f"{rows[-1]['close']} 主力净流入 {rows[-1]['main_net_inflow']:,.0f}")
+            time.sleep(1)
+        failed = still_failed
 
     if failed:
         print(f"失败 {len(failed)} 只：{failed}，不写文件（保留旧快照）")
