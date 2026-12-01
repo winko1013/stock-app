@@ -71,7 +71,8 @@ def main():
                 break
             except Exception as e:  # noqa: BLE001 - 重试两次仍失败才记为失败
                 print(f"{code} 第 {attempt + 1} 次取数失败：{type(e).__name__}: {str(e)[:100]}")
-                time.sleep(5)
+                # 东财限流时短睡无用，改长睡等限流解除；反复触发可限 40 分钟以上
+                time.sleep(30 * (attempt + 1))
         if not rows:
             print(f"{code} 取数失败，跳过")
             failed.append(code)
@@ -79,6 +80,7 @@ def main():
         new_stocks[code] = rows[-121:]
         print(f"{code} {len(rows)} 行，最新 {rows[-1]['date']} 收 {rows[-1]['close']} "
               f"主力净流入 {rows[-1]['main_net_inflow']:,.0f}")
+        # 每只之间停 1 秒（Ren 2026-12-01 要求：频率低，1 秒/次就够）
         time.sleep(1)
 
     if failed:
