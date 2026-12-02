@@ -11,7 +11,7 @@
                 → 仓库快照 fund_flow_snapshot.json（真实数据，截至快照日）
   K 线：akshare（东财，前复权）；取不到时个股详情图用资金流收盘价代替
   中线分参考列的 K 线：东财 push2his 直连（与 akshare 底层同一接口，前复权），
-  失败显示「—」，短线分唔受影响。
+  直连失败时读仓库快照 kline_snapshot.json 兜底，都无先显示「—」，短线分唔受影响。
 全部失败时用内置模拟数据兜底，并在界面标注数据来源。
 """
 
@@ -480,18 +480,46 @@ def fetch_history(code, days=120):
         return None
 
 
+def _kline_snapshot_df(code):
+    """读仓库 K 线快照（kline_snapshot.json），返回该股 DataFrame，栏名与
+    fetch_history_em 直连返回一致（日期/开盘/收盘/最高/最低/成交量/成交额/
+    振幅/涨跌幅/换手率）。文件缺失、损坏或无该股数据时返回 None。
+    快照即使旧一日都照用——中线分只用最近 20 日，真数好过「—」。
+    读文件失败一律吞掉返 None，唔可以抛错拖垮页面。"""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "kline_snapshot.json"), encoding="utf-8") as f:
+            snap = json.load(f)
+        rows = (snap.get("stocks") or {}).get(code)
+        if not rows:
+            return None
+        df = pd.DataFrame(rows)
+        df["日期"] = pd.to_datetime(df["日期"])
+        return df.sort_values("日期").reset_index(drop=True)
+    except Exception:
+        return None
+
+
 def fetch_history_em(code, days=120):
     """东财 push2his 直连日 K（前复权），只供中线分参考列取数。
     返回 DataFrame（日期/开盘/收盘/最高/最低/成交量/成交额/振幅/涨跌幅/换手率，
-    与 akshare stock_zh_a_hist_em 栏名一致），失败返回 None（中线分显示「—」）。
+    与 akshare stock_zh_a_hist_em 栏名一致），直连失败时试仓库 K 线快照
+    kline_snapshot.json 兜底（快照即使旧一日都照用），都无先返回 None
+    （中线分显示「—」）。
     按日缓存：同一进程内同一只股一日只取一次（盘中取数含当日未收盘 K 线，
-    收盘后以次日刷新为准）；连续失败 2 次走熔断器，10 分钟内不再试。"""
+    收盘后以次日刷新为准）；连续失败 2 次走熔断器，10 分钟内不再试直连，
+    但快照兜底照常。"""
     global _EM_FAIL_STREAK
     today = datetime.now().strftime("%Y-%m-%d")
     hit = _EM_KLINE_CACHE.get(code)
     if hit and hit[0] == today:
         return hit[1]
     if _akshare_blocked("em_kline"):
+        # 熔断器已跳闸：唔再试直连，试 K 线快照兜底
+        df = _kline_snapshot_df(code)
+        if df is not None:
+            _EM_KLINE_CACHE[code] = (today, df)
+            return df
         return None
     try:
         end = datetime.now().strftime("%Y%m%d")
@@ -530,6 +558,11 @@ def fetch_history_em(code, days=120):
         if _EM_FAIL_STREAK >= 2:
             _akshare_trip("em_kline")
         _record_err(f"东财直连 K 线 {code}", e)
+        # 直连失败：试 K 线快照兜底（快照即使旧一日都照用）
+        df = _kline_snapshot_df(code)
+        if df is not None:
+            _EM_KLINE_CACHE[code] = (today, df)
+            return df
         return None
 
 
