@@ -720,8 +720,8 @@ def _new_score_for_stock(code, name, flow, hist, rel_20d, old_total):
         if (flow.get("history_rows", 0) < 60
                 or "ST" in (name or "")  # 名称含 ST 作近似判断
                 or int(closes.tail(20).notna().sum()) < 18
-                or amount20 / 20 < 1.5e8
-                or bool((chg20 <= -9).any())):
+                or amount20 / 20 < 1.0e8
+                or bool((chg20 <= -15).any())):
             return None, None, ""
         net20 = fdf["主力净流入-净额"].astype(float).tail(20)
         inflow_days20 = int((net20 > 0).sum())
